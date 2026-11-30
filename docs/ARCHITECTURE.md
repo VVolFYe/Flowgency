@@ -32,7 +32,7 @@ The Next.js App Router application will provide Dashboard, Simulation Lab, and A
 
 FastAPI owns HTTP commands, WebSocket lifecycle, serialization, and orchestration. Initially it may run alongside one simulation worker in one local deployment. It exposes shared schemas, not raw TraCI objects, and should coalesce snapshots if clients cannot keep up.
 
-Auth0 protects the mutation boundary without changing simulation contracts. Next.js keeps the Auth0 access token in its encrypted server session and forwards it through a same-origin command proxy. FastAPI validates the RS256 token against tenant JWKS, issuer, audience, expiration, and the `simulation:control` permission. Public GET endpoints and the read-only WebSocket remain available for the public visualization. The Gemini AI review (`POST /api/analytics/insights`, DATA_CONTRACTS.md O.6) goes through the same proxy pattern and requires `analytics:read`; the backend reads the statistics from the analytics database and calls Gemini server-side with `GEMINI_API_KEY`.
+The API and all pages are public and have no access control. Simulation commands are rate limited per client IP, and a hosted demo can restart the default scenario when idle (`backend/api/demo_safeguards.py`, off by default). The browser sends simulation commands through a same-origin Next.js route that forwards them to FastAPI; reads and the WebSocket go to FastAPI directly. CORS only allows the local frontend origin.
 
 ### Controller
 
@@ -72,7 +72,7 @@ Phase 1 validates the complete loop with one intersection and stable IDs. Expans
 
 ## Local deployment and constraints
 
-For the MVP, one FastAPI application coordinates one local SUMO process; the frontend runs separately in development. Vision may write/replay contract JSON or call a later ingestion endpoint. Redis, containers, and other cloud services are not required. The one database is the analytics store for the Statistics page (`backend/analytics/`): the team's shared hosted Postgres when `FLOWGENCY_ANALYTICS_DB` is a `postgresql://` URL, otherwise a local, gitignored SQLite file (`data/analytics.sqlite3`). Its `analytics` table is a derived copy of the committed `frontend/public/analytics/*.json`, rebuilt with `python -m backend.analytics.load` and read by `GET /api/analytics` and `GET /api/analytics/{id}`. Its `runs` table records each UI-started simulation run (written once per run by the simulation service, read by `GET /api/analytics/runs/latest` and `/runs/latest-pair`). Recorded runs exist only in that database, and a shared Postgres holds every teammate's runs. See DATA_CONTRACTS.md O.4–O.5.
+For the MVP, one FastAPI application coordinates one local SUMO process; the frontend runs separately in development. Vision may write/replay contract JSON or call a later ingestion endpoint. Redis, containers, and other cloud services are not required. Simulation runs started from the UI are recorded once per run in a local, gitignored SQLite file (`data/analytics.sqlite3`, `backend/analytics/`), read by `GET /api/analytics/runs/latest` and `/runs/latest-pair`; recorded runs exist only there. The other Statistics data is the committed `frontend/public/analytics/*.json`, served statically by Next.js. See DATA_CONTRACTS.md O.4–O.5.
 
 The NTFS-backed repository may differ in executable bits, ownership, symlinks, case sensitivity, file watching, and Unix sockets. Invoke scripts through interpreters, avoid permission churn, and consider developer-local Linux-native virtual environments while keeping manifests and source here.
 

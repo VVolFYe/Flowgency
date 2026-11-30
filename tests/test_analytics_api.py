@@ -1,8 +1,7 @@
-"""Read-only analytics API over the local SQLite store (FastAPI TestClient)."""
+"""Recorded-run API over the local SQLite store (FastAPI TestClient)."""
 
 from __future__ import annotations
 
-import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -10,12 +9,8 @@ from unittest import mock
 
 from fastapi.testclient import TestClient
 
-from backend.analytics import db, load, runs
+from backend.analytics import db, runs
 from backend.api.app import create_app
-
-ROOT = Path(__file__).resolve().parents[1]
-INDEX = ROOT / "frontend" / "public" / "analytics" / "index.json"
-YOUTUBE = ROOT / "frontend" / "public" / "analytics" / "youtube.json"
 
 
 class StubSimulationService:
@@ -36,38 +31,9 @@ class AnalyticsApiTests(unittest.TestCase):
         self.addCleanup(self.temporary.cleanup)
         self.client = TestClient(create_app(service=StubSimulationService()))  # type: ignore[arg-type]
 
-    def load(self) -> None:
-        load.load(INDEX)  # database path comes from the patched environment
-
-    def test_list_and_get(self) -> None:
-        self.load()
-        listing = self.client.get("/api/analytics")
-        self.assertEqual(listing.status_code, 200)
-        self.assertEqual(listing.json()[0]["id"], "youtube")
-        self.assertEqual(set(listing.json()[0]), {"id", "label", "kind", "schema_version", "loaded_at"})
-
-        entry = self.client.get("/api/analytics/youtube")
-        self.assertEqual(entry.status_code, 200)
-        self.assertEqual(entry.headers["content-type"], "application/json")
-        self.assertEqual(entry.json(), json.loads(YOUTUBE.read_text(encoding="utf-8")))
-
-    def test_unknown_id_is_404(self) -> None:
-        self.load()
-        response = self.client.get("/api/analytics/does_not_exist")
-        self.assertEqual(response.status_code, 404)
-        self.assertIn("does_not_exist", response.json()["detail"])
-
-    def test_missing_database_is_503_with_loader_hint(self) -> None:
-        for path in ("/api/analytics", "/api/analytics/youtube"):
-            response = self.client.get(path)
-            self.assertEqual(response.status_code, 503)
-            self.assertIn("run python -m backend.analytics.load", response.json()["detail"])
-        self.assertFalse(self.database.exists())  # reads never create the file
-
     def test_database_without_table_is_503(self) -> None:
         self.database.write_bytes(b"")
-        self.assertEqual(self.client.get("/api/analytics").status_code, 503)
-
+        self.assertEqual(self.client.get("/api/analytics/runs/latest").status_code, 503)
 
     def save_run(self, run_id: str, mode: str, ended_at: str, scenario: str = "london_normal",
                  status: str = "finished") -> None:
@@ -85,10 +51,9 @@ class AnalyticsApiTests(unittest.TestCase):
         self.assertIsNone(response.json()["summary"]["total_time_loss_s"])
 
     def test_latest_run_is_404_when_none_recorded(self) -> None:
-        self.load()  # database exists, runs table empty
+        db.init_db()  # database exists, runs table empty
         response = self.client.get("/api/analytics/runs/latest")
         self.assertEqual(response.status_code, 404)
-        self.assertEqual(self.client.get("/api/analytics").status_code, 200)
 
     def test_latest_pair(self) -> None:
         self.save_run("f1", "fixed_timing", "2026-11-14T10:01:00.000Z")
@@ -117,7 +82,7 @@ class AnalyticsApiTests(unittest.TestCase):
         for path in ("/api/analytics/runs/latest", "/api/analytics/runs/latest-pair?scenario_id=x"):
             response = self.client.get(path)
             self.assertEqual(response.status_code, 503)
-            self.assertIn("run python -m backend.analytics.load", response.json()["detail"])
+            self.assertIn("FLOWGENCY_ANALYTICS_DB", response.json()["detail"])
         self.assertFalse(self.database.exists())
 
 

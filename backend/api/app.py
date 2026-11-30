@@ -13,9 +13,8 @@ from pydantic import BaseModel, Field, StrictBool
 
 from backend.analytics.runs import save_run
 from backend.api.analytics import router as analytics_router
-from backend.api.auth import Auth0TokenVerifier, require_permission
+from backend.api.demo_safeguards import ControlRateLimiter, idle_restarter_from_env, rate_limiter_from_env
 from backend.api.replay_assets import ReplayAssetError, ReplayAssetStore, ReplayDatasetRegistry
-from backend.insights.gemini import GeminiInsights
 
 from backend.simulation.geometry import get_network_selection_geometry
 from backend.simulation.scenarios import (
@@ -49,12 +48,13 @@ class SpeedOptions(BaseModel):
 
 def create_app(
     service: SimulationService | None = None,
-    auth0_verifier: Auth0TokenVerifier | None = None,
-    insights: GeminiInsights | None = None,
     replay_asset_store: ReplayAssetStore | None = None,
     replay_datasets: ReplayDatasetRegistry | None = None,
+    control_limiter: ControlRateLimiter | None = None,
 ) -> FastAPI:
     simulation = service or SimulationService(run_sink=save_run)
+    idle_restarter = idle_restarter_from_env(simulation)
+    control_limit = [Depends(control_limiter or rate_limiter_from_env())]
     speech = VoiceSynthesis()
     replay_assets = replay_asset_store or ReplayAssetStore()
     # demo1 always serves the same bundle as the original single-dataset endpoints.
@@ -63,9 +63,12 @@ def create_app(
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         simulation.open()
+        restart_task = asyncio.create_task(idle_restarter.run()) if idle_restarter.enabled else None
         try:
             yield
         finally:
+            if restart_task is not None:
+                restart_task.cancel()
             await asyncio.to_thread(simulation.shutdown)
 
     app = FastAPI(title="Flowgency API", version="0.1.0", lifespan=lifespan)
@@ -74,17 +77,9 @@ def create_app(
         allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
         allow_credentials=False,
         allow_methods=["GET", "POST"],
-        allow_headers=["Authorization", "Content-Type"],
+        allow_headers=["Content-Type"],
     )
     app.state.simulation_service = simulation
-    app.state.auth0_verifier = auth0_verifier or Auth0TokenVerifier()
-    app.state.insights = insights or GeminiInsights()
-    control_permission = Depends(require_permission("simulation:control"))
-    replay_permissions = [
-        Depends(require_permission("simulation:read")),
-        Depends(require_permission("analytics:read")),
-        Depends(require_permission("simulation:control")),
-    ]
     app.include_router(analytics_router)
 
     async def execute(operation: str, *args: object) -> dict[str, object]:
@@ -141,14 +136,14 @@ def create_app(
             raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
         return Response(audio, media_type="audio/mpeg", headers={"Cache-Control": "no-store"})
 
-    @app.get("/api/ai-traffic/manifest", dependencies=replay_permissions)
+    @app.get("/api/ai-traffic/manifest")
     async def ai_traffic_manifest() -> dict[str, object]:
         try:
             return await asyncio.to_thread(replay_assets.public_manifest)
         except ReplayAssetError as exc:
             raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
 
-    @app.get("/api/ai-traffic/assets/{asset_id}", dependencies=replay_permissions)
+    @app.get("/api/ai-traffic/assets/{asset_id}")
     async def ai_traffic_asset(asset_id: str) -> FileResponse:
         try:
             asset = await asyncio.to_thread(replay_assets.asset, asset_id)
@@ -162,21 +157,18 @@ def create_app(
             headers={"Cache-Control": "private, no-store", "Accept-Ranges": "bytes"},
         )
 
-    @app.get("/api/ai-traffic/datasets", dependencies=replay_permissions)
+    @app.get("/api/ai-traffic/datasets")
     async def ai_traffic_datasets() -> dict[str, object]:
         return await asyncio.to_thread(replay_registry.list_datasets)
 
-    @app.get("/api/ai-traffic/datasets/{dataset_id}/manifest", dependencies=replay_permissions)
+    @app.get("/api/ai-traffic/datasets/{dataset_id}/manifest")
     async def ai_traffic_dataset_manifest(dataset_id: str) -> dict[str, object]:
         try:
             return await asyncio.to_thread(replay_registry.public_manifest, dataset_id)
         except ReplayAssetError as exc:
             raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
 
-    @app.get(
-        "/api/ai-traffic/datasets/{dataset_id}/assets/{asset_id}",
-        dependencies=replay_permissions,
-    )
+    @app.get("/api/ai-traffic/datasets/{dataset_id}/assets/{asset_id}")
     async def ai_traffic_dataset_asset(dataset_id: str, asset_id: str) -> FileResponse:
         try:
             asset = await asyncio.to_thread(replay_registry.asset, dataset_id, asset_id)
@@ -206,7 +198,7 @@ def create_app(
             raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
         return Response(audio, media_type="audio/mpeg", headers={"Cache-Control": "private, max-age=300"})
 
-    @app.post("/api/simulation/start", dependencies=[control_permission])
+    @app.post("/api/simulation/start", dependencies=control_limit)
     async def start(options: SimulationOptions = SimulationOptions()) -> dict[str, object]:
         return await execute(
             "start",
@@ -217,23 +209,23 @@ def create_app(
             options.emergency_vehicles_enabled,
         )
 
-    @app.post("/api/simulation/pause", dependencies=[control_permission])
+    @app.post("/api/simulation/pause", dependencies=control_limit)
     async def pause() -> dict[str, object]:
         return await execute("pause")
 
-    @app.post("/api/simulation/resume", dependencies=[control_permission])
+    @app.post("/api/simulation/resume", dependencies=control_limit)
     async def resume(options: ResumeOptions = ResumeOptions()) -> dict[str, object]:
         return await execute("resume", options.simulation_speed)
 
-    @app.post("/api/simulation/speed", dependencies=[control_permission])
+    @app.post("/api/simulation/speed", dependencies=control_limit)
     async def set_speed(options: SpeedOptions) -> dict[str, object]:
         return await execute("set_speed", options.simulation_speed)
 
-    @app.post("/api/simulation/reset", dependencies=[control_permission])
+    @app.post("/api/simulation/reset", dependencies=control_limit)
     async def reset() -> dict[str, object]:
         return await execute("reset")
 
-    @app.post("/api/simulation/stop", dependencies=[control_permission])
+    @app.post("/api/simulation/stop", dependencies=control_limit)
     async def stop() -> dict[str, object]:
         return await execute("stop")
 

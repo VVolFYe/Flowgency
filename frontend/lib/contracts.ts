@@ -233,8 +233,8 @@ export type StreamEnvelope =
   | { type: "snapshot"; data: SimulationSnapshot };
 
 /* ------------------------------------------------------------------ */
-/* Analytics files (frontend/public/analytics/*.json), served via    */
-/* GET /api/analytics. See DATA_CONTRACTS.md section O. null = unknown. */
+/* Analytics files (frontend/public/analytics/*.json), fetched as     */
+/* static files. See DATA_CONTRACTS.md section O. null = unknown.     */
 /* ------------------------------------------------------------------ */
 
 export type AnalyticsKind = "simulation" | "vision";
@@ -246,15 +246,6 @@ export interface AnalyticsIndexEntry {
   label: string;
   kind: AnalyticsKind;
   file: string;
-}
-
-/** One row of GET /api/analytics (the local SQLite copy of index.json + files). */
-export interface AnalyticsListEntry {
-  id: string;
-  label: string;
-  kind: AnalyticsKind;
-  schema_version: string | null;
-  loaded_at: string;
 }
 
 export interface PairedMetric {
@@ -446,15 +437,6 @@ export function isAnalyticsIndex(value: unknown): value is AnalyticsIndexEntry[]
     && typeof entry.label === "string"
     && (entry.kind === "simulation" || entry.kind === "vision")
     && typeof entry.file === "string" && SAFE_ANALYTICS_FILE.test(entry.file));
-}
-
-export function isAnalyticsList(value: unknown): value is AnalyticsListEntry[] {
-  return Array.isArray(value) && value.every((entry) => isRecord(entry)
-    && typeof entry.id === "string" && entry.id.length > 0
-    && typeof entry.label === "string"
-    && (entry.kind === "simulation" || entry.kind === "vision")
-    && isNullableString(entry.schema_version)
-    && typeof entry.loaded_at === "string");
 }
 
 function isPairedMetric(value: unknown): value is PairedMetric {
@@ -728,43 +710,4 @@ export function isRecordedRunPair(value: unknown): value is RecordedRunPair {
     && typeof value.scenario_id === "string"
     && (value.fixed === null || isRecordedRun(value.fixed))
     && (value.adaptive === null || isRecordedRun(value.adaptive));
-}
-
-/* ------------------------------------------------------------------ */
-/* Gemini AI review, POST /api/analytics/insights (DATA_CONTRACTS O.6). */
-/* ------------------------------------------------------------------ */
-
-export interface AnalyticsInsightsSource {
-  kind: "latest_run" | "entry";
-  /** run_id of the latest run, or the analytics entry id. */
-  id: string | null;
-  scenario_id: string | null;
-  /** true when a finished fixed/adaptive pair was included (latest_run only). */
-  paired: boolean;
-}
-
-export interface AnalyticsInsights {
-  source: AnalyticsInsightsSource;
-  model: string;
-  cached: boolean;
-  summary: string;
-  key_findings: string[];
-  suggestions: string[];
-  caveats: string[];
-}
-
-export function isAnalyticsInsights(value: unknown): value is AnalyticsInsights {
-  if (!isRecord(value)) return false;
-  const { source } = value;
-  return isRecord(source)
-    && (source.kind === "latest_run" || source.kind === "entry")
-    && isNullableString(source.id)
-    && isNullableString(source.scenario_id)
-    && typeof source.paired === "boolean"
-    && typeof value.model === "string"
-    && typeof value.cached === "boolean"
-    && typeof value.summary === "string"
-    && isStringArray(value.key_findings)
-    && isStringArray(value.suggestions)
-    && isStringArray(value.caveats);
 }

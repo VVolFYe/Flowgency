@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import shutil
 import sqlite3
 import tempfile
 import time
@@ -11,14 +10,11 @@ import unittest
 from contextlib import closing
 from pathlib import Path
 from typing import Any
-from unittest import mock
 
-from backend.analytics import db, load, runs
+from backend.analytics import db, runs
 from backend.simulation.service import SimulationService
 from tests.test_simulation_service import FakeRunner, ServiceFixture
 
-ROOT = Path(__file__).resolve().parents[1]
-YOUTUBE = ROOT / "frontend" / "public" / "analytics" / "youtube.json"
 RUN_INFO = {"run_id": "r1", "scenario_id": "london_normal", "control_mode": "fixed_timing", "status": "finished"}
 ADAPTIVE_CONFIGURATION = {"network": "london", "traffic_profile": "normal",
                           "controller_mode": "adaptive_network", "emergency_vehicles_enabled": False}
@@ -163,7 +159,6 @@ class RunsTableTests(unittest.TestCase):
         self.assertEqual(db.ADAPTIVE_MODES, ("adaptive_network",))
         self.assertIsNone(db.latest_run_payload_for("london_normal", db.FIXED_MODES, self.database, status="stopped"))
         self.assertIsNotNone(db.latest_run_payload_for("london_normal", db.FIXED_MODES, self.database, status="finished"))
-        self.assertEqual(db.list_entries(self.database), [])  # runs are not analytics entries
 
     def test_status_check_and_duplicate_run_id(self) -> None:
         with self.assertRaises(ValueError):
@@ -174,19 +169,6 @@ class RunsTableTests(unittest.TestCase):
             runs.save_run(self.payload("a", "fixed_timing", "2026-11-14T10:02:00.000Z"), self.database)
         with closing(sqlite3.connect(self.database)) as connection, self.assertRaises(sqlite3.IntegrityError):
             connection.execute("INSERT INTO runs VALUES ('y', 's', 'fixed', 'paused', 't', 't', NULL, '{}')")
-
-    def test_loader_never_touches_runs(self) -> None:
-        runs.save_run(self.payload("a", "fixed_timing", "2026-11-14T10:01:00.000Z"), self.database)
-        public = Path(self.temporary.name) / "public"
-        public.mkdir()
-        shutil.copy(YOUTUBE, public / "youtube.json")
-        index = public / "index.json"
-        index.write_text(json.dumps([{"id": "youtube", "label": "YouTube", "kind": "vision", "file": "youtube.json"}]))
-        with mock.patch("builtins.print"):
-            self.assertEqual(load.main(["--db", str(self.database), "--index", str(index)]), 0)
-            self.assertEqual(load.main(["--db", str(self.database), "--index", str(index)]), 0)
-        with closing(sqlite3.connect(self.database)) as connection:
-            self.assertEqual(connection.execute("SELECT run_id FROM runs").fetchall(), [("a",)])
 
     def test_reads_never_create_the_file(self) -> None:
         with self.assertRaises(db.AnalyticsDatabaseMissing):
