@@ -14,7 +14,6 @@ from pydantic import BaseModel, Field, StrictBool
 from backend.analytics.runs import save_run
 from backend.api.analytics import router as analytics_router
 from backend.api.replay_assets import ReplayAssetError, ReplayAssetStore, ReplayDatasetRegistry
-from backend.insights.gemini import GeminiInsights
 
 from backend.simulation.geometry import get_network_selection_geometry
 from backend.simulation.scenarios import (
@@ -48,7 +47,6 @@ class SpeedOptions(BaseModel):
 
 def create_app(
     service: SimulationService | None = None,
-    insights: GeminiInsights | None = None,
     replay_asset_store: ReplayAssetStore | None = None,
     replay_datasets: ReplayDatasetRegistry | None = None,
 ) -> FastAPI:
@@ -75,7 +73,6 @@ def create_app(
         allow_headers=["Content-Type"],
     )
     app.state.simulation_service = simulation
-    app.state.insights = insights or GeminiInsights()
     app.include_router(analytics_router)
 
     async def execute(operation: str, *args: object) -> dict[str, object]:

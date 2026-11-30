@@ -1,6 +1,5 @@
 "use client";
 
-import { AiReview } from "@/components/analytics/ai-review";
 import { ConnectionBadge, formatTime } from "@/components/simulation/simulation-workspace";
 import { useSimulation, type HistoryPoint } from "@/components/simulation/simulation-provider";
 import { LineChart, type LineSeries } from "@/components/statistics/charts";
@@ -104,8 +103,6 @@ export default function SessionAnalytics() {
         <StatusRow label="WebSocket" value={connection} capitalize />
         <StatusRow label="Run" value={snapshot?.run_id ?? "—"} title={snapshot?.run_id ?? undefined} />
       </div>
-
-      <AiReview />
     </div>
   );
 }

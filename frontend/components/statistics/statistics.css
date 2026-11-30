@@ -463,8 +463,6 @@
 
 .stats-button:hover:not(:disabled) { background: rgba(255, 255, 255, 0.09); border-color: rgba(255, 178, 122, 0.4); }
 .stats-button:disabled { opacity: 0.55; cursor: default; }
-.stats-button[data-variant="primary"] { background: var(--stats-accent); border-color: transparent; color: #2a150a; }
-.stats-button[data-variant="primary"]:hover:not(:disabled) { background: #ffc091; }
 
 .stats-field-label {
   font-size: 12px;
