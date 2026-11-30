@@ -29,7 +29,7 @@ async function request<T>(path: string, init?: RequestInit, baseUrl = BACKEND_UR
   try {
     response = await fetch(`${baseUrl}${path}`, { ...init, cache: "no-store", signal: init?.signal ?? AbortSignal.timeout(4000) });
   } catch {
-    throw new Error(baseUrl ? `Cannot reach the Flowgency backend at ${BACKEND_URL}` : "Cannot reach the authenticated command proxy");
+    throw new Error(baseUrl ? `Cannot reach the Flowgency backend at ${BACKEND_URL}` : "Cannot reach the Flowgency command proxy");
   }
   if (!response.ok) {
     let detail = `${response.status} ${response.statusText}`;
@@ -57,7 +57,7 @@ export const api = {
     `/api/analytics/runs/latest-pair?scenario_id=${encodeURIComponent(scenarioId)}`,
     { signal },
   ),
-  // Gemini AI review through the authenticated same-origin proxy; null = latest recorded run.
+  // Gemini AI review through the same-origin proxy; null = latest recorded run.
   // Validate with isAnalyticsInsights. The proxy waits up to 30 s for Gemini.
   analyticsInsights: (entryId: string | null, signal?: AbortSignal) => request<unknown>("/api/analytics/insights", {
     method: "POST",

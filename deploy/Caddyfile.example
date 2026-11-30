@@ -8,7 +8,7 @@ flowgency.example.com {
     handle @backend {
         reverse_proxy 127.0.0.1:8000
     }
-    # Auth, simulation commands, and analytics insights use the authenticated BFF.
+    # Pages, simulation commands, and analytics insights use the Next.js server.
     handle {
         reverse_proxy 127.0.0.1:3000
     }

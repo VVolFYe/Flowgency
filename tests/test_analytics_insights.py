@@ -7,38 +7,26 @@ import builtins
 import json
 import tempfile
 import unittest
-from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from unittest import mock
 
 import httpx
-import jwt
-from cryptography.hazmat.primitives.asymmetric import rsa
 
 from backend.analytics import db, load
 from backend.api.app import create_app
-from backend.api.auth import Auth0TokenVerifier
 from backend.insights import summary
 from backend.insights.gemini import DEFAULT_MODEL, GeminiInsights
 
 ROOT = Path(__file__).resolve().parents[1]
 ANALYTICS = ROOT / "frontend" / "public" / "analytics"
-DOMAIN = "flowgency-test.eu.auth0.com"
-AUDIENCE = "https://api.flowgency.test"
-PRIVATE_KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 REVIEW = {
     "summary": "Adaptive control reduced waiting.",
     "key_findings": ["Average waiting 40 s fixed vs 30 s adaptive."],
     "suggestions": ["Extend the adaptive profile to the remaining controller."],
     "caveats": ["Single seed."],
 }
-
-
-class StaticJwksClient:
-    def get_signing_key_from_jwt(self, token: str) -> SimpleNamespace:
-        return SimpleNamespace(key=PRIVATE_KEY.public_key())
 
 
 class StubSimulationService:
@@ -60,15 +48,6 @@ class FakeModels:
         if self.error is not None:
             raise self.error
         return SimpleNamespace(parsed=None, text=self.text)
-
-
-def token(permissions: list[str]) -> str:
-    now = datetime.now(timezone.utc)
-    return jwt.encode(
-        {"sub": "auth0|test", "iss": f"https://{DOMAIN}/", "aud": AUDIENCE, "iat": now,
-         "exp": now + timedelta(minutes=5), "permissions": permissions},
-        PRIVATE_KEY, algorithm="RS256", headers={"kid": "test-key"},
-    )
 
 
 def run_payload(run_id: str, mode: str, ended_at: str, waiting: float) -> dict[str, Any]:
@@ -105,27 +84,19 @@ class InsightsApiTests(unittest.TestCase):
 
         self.app = create_app(
             service=StubSimulationService(),  # type: ignore[arg-type]
-            auth0_verifier=Auth0TokenVerifier(DOMAIN, AUDIENCE, StaticJwksClient()),
             insights=GeminiInsights(client_factory=client_factory, config_factory=lambda: {"fake": True}),
         )
 
-    def post(self, body: dict[str, Any], permissions: list[str] | None = None) -> httpx.Response:
-        headers = {} if permissions is None else {"Authorization": f"Bearer {token(permissions)}"}
-
+    def post(self, body: dict[str, Any]) -> httpx.Response:
         async def send() -> httpx.Response:
             transport = httpx.ASGITransport(app=self.app)
             async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
-                return await client.post("/api/analytics/insights", json=body, headers=headers)
+                return await client.post("/api/analytics/insights", json=body)
 
         return asyncio.run(send())
 
     def reader(self, body: dict[str, Any]) -> httpx.Response:
-        return self.post(body, ["analytics:read"])
-
-    def test_requires_token_and_analytics_read(self) -> None:
-        self.assertEqual(self.post({"entry_id": None}).status_code, 401)
-        self.assertEqual(self.post({"entry_id": None}, ["simulation:read"]).status_code, 403)
-        self.assertEqual(self.models.calls, [])
+        return self.post(body)
 
     def test_missing_key_is_503(self) -> None:
         with mock.patch.dict("os.environ", {"GEMINI_API_KEY": ""}):

@@ -3,9 +3,6 @@
 Like the other GET routes, these are unauthenticated. The database path is read
 on every request, so loading the database needs no API restart. The ``runs``
 routes are declared before ``/{entry_id}`` so they can never be shadowed by it.
-
-``POST /insights`` (the Gemini AI review) is the exception: it spends API quota,
-so it requires the ``analytics:read`` permission.
 """
 
 from __future__ import annotations
@@ -13,11 +10,10 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from fastapi import APIRouter, HTTPException, Query, Request, Response, status
 from pydantic import BaseModel, Field
 
 from backend.analytics import db
-from backend.api.auth import require_permission
 from backend.insights.gemini import (
     GeminiInsights,
     InsightsGenerationFailed,
@@ -111,7 +107,7 @@ def _insights_context(entry_id: str | None) -> tuple[dict[str, Any], dict[str, A
     return context, {"kind": "entry", "id": entry_id, "scenario_id": None, "paired": False}
 
 
-@router.post("/insights", dependencies=[Depends(require_permission("analytics:read"))])
+@router.post("/insights")
 def create_insights(body: InsightsRequest, request: Request) -> dict[str, Any]:
     """Gemini review of the latest recorded run (+ its pair) or of one analytics entry.
 

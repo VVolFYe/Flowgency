@@ -8,7 +8,6 @@ from pathlib import Path
 from unittest.mock import patch
 
 from backend.api.app import create_app
-from backend.api.auth import Auth0TokenVerifier
 from backend.api.replay_assets import (
     DEFAULT_DEMO2_REPLAY_ASSET_DIR,
     DEFAULT_REPLAY_ASSET_DIR,
@@ -17,7 +16,7 @@ from backend.api.replay_assets import (
     ReplayDatasetRegistry,
     validate_comparison_report,
 )
-from tests.test_api_auth import AUDIENCE, DOMAIN, StaticJwksClient, StubSimulationService, make_token, request
+from tests.test_api_control import StubSimulationService, request
 
 
 def comparison_report() -> dict:
@@ -114,16 +113,11 @@ def write_store(
 
 
 def replay_app(store: ReplayAssetStore, datasets: ReplayDatasetRegistry | None = None):
-    verifier = Auth0TokenVerifier(DOMAIN, AUDIENCE, StaticJwksClient())
     return create_app(
         service=StubSimulationService(),
-        auth0_verifier=verifier,
         replay_asset_store=store,
         replay_datasets=datasets,
     )
-
-
-OPERATOR = ["simulation:read", "analytics:read", "simulation:control"]
 
 
 class ReplayAssetTests(unittest.TestCase):
@@ -194,18 +188,13 @@ class ReplayAssetTests(unittest.TestCase):
             with self.assertRaisesRegex(ReplayAssetError, "provenance differ"):
                 store.public_manifest()
 
-    def test_api_requires_all_operator_permissions_and_supports_ranges(self) -> None:
+    def test_api_is_public_and_supports_ranges(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             app = replay_app(write_store(Path(temporary)))
-            self.assertEqual(request(app, "GET", "/api/ai-traffic/manifest").status_code, 401)
-            partial = make_token(["simulation:read", "analytics:read"])
-            self.assertEqual(request(app, "GET", "/api/ai-traffic/manifest", headers={"Authorization": f"Bearer {partial}"}).status_code, 403)
-            token = make_token(["simulation:read", "analytics:read", "simulation:control"])
-            headers = {"Authorization": f"Bearer {token}"}
-            manifest = request(app, "GET", "/api/ai-traffic/manifest", headers=headers)
+            manifest = request(app, "GET", "/api/ai-traffic/manifest")
             self.assertEqual(manifest.status_code, 200)
             self.assertNotIn("path", json.dumps(manifest.json()))
-            video = request(app, "GET", "/api/ai-traffic/assets/original_video", headers={**headers, "Range": "bytes=2-5"})
+            video = request(app, "GET", "/api/ai-traffic/assets/original_video", headers={"Range": "bytes=2-5"})
             self.assertEqual(video.status_code, 206)
             self.assertEqual(video.content, b"2345")
             self.assertEqual(video.headers["content-range"], "bytes 2-5/10")
@@ -299,36 +288,26 @@ class ReplayDatasetTests(unittest.TestCase):
             with self.assertRaisesRegex(ReplayAssetError, "duplicates the Demo 1"):
                 duplicate.public_manifest("demo2")
 
-    def test_dataset_api_authorization_ranges_and_legacy_endpoints(self) -> None:
+    def test_dataset_api_ranges_and_legacy_endpoints(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             demo1, registry = self.two_datasets(Path(temporary))
             app = replay_app(demo1, registry)
-            paths = (
-                "/api/ai-traffic/datasets",
-                "/api/ai-traffic/datasets/demo2/manifest",
-                "/api/ai-traffic/datasets/demo2/assets/annotated_video",
-            )
-            partial = {"Authorization": f"Bearer {make_token(['simulation:read', 'analytics:read'])}"}
-            for path in paths:
-                self.assertEqual(request(app, "GET", path).status_code, 401)
-                self.assertEqual(request(app, "GET", path, headers=partial).status_code, 403)
-            headers = {"Authorization": f"Bearer {make_token(OPERATOR)}"}
-            listing = request(app, "GET", "/api/ai-traffic/datasets", headers=headers).json()
+            listing = request(app, "GET", "/api/ai-traffic/datasets").json()
             self.assertEqual(listing["default_dataset_id"], "demo1")
             self.assertEqual([item["available"] for item in listing["datasets"]], [True, True])
-            manifest = request(app, "GET", "/api/ai-traffic/datasets/demo2/manifest", headers=headers)
+            manifest = request(app, "GET", "/api/ai-traffic/datasets/demo2/manifest")
             self.assertEqual(manifest.status_code, 200)
             self.assertNotIn("path", json.dumps(manifest.json()))
             video = request(
                 app, "GET", "/api/ai-traffic/datasets/demo1/assets/original_video",
-                headers={**headers, "Range": "bytes=2-5"},
+                headers={"Range": "bytes=2-5"},
             )
             self.assertEqual(video.status_code, 206)
             self.assertEqual(video.content, b"2345")
             self.assertEqual(video.headers["content-range"], "bytes 2-5/10")
             annotated = request(
                 app, "GET", "/api/ai-traffic/datasets/demo2/assets/annotated_video",
-                headers={**headers, "Range": "bytes=0-3"},
+                headers={"Range": "bytes=0-3"},
             )
             self.assertEqual((annotated.status_code, annotated.content), (206, b"anno"))
             for path in (
@@ -336,8 +315,8 @@ class ReplayDatasetTests(unittest.TestCase):
                 "/api/ai-traffic/datasets/demo2/assets/secret",
                 "/api/ai-traffic/datasets/..%2Fone/manifest",
             ):
-                self.assertEqual(request(app, "GET", path, headers=headers).status_code, 404, path)
-            legacy = request(app, "GET", "/api/ai-traffic/manifest", headers=headers).json()
+                self.assertEqual(request(app, "GET", path).status_code, 404, path)
+            legacy = request(app, "GET", "/api/ai-traffic/manifest").json()
             self.assertEqual(legacy["dataset_id"], "first-v1")
             self.assertNotIn("selection_id", legacy)
             self.assertEqual(legacy["assets"]["fixed_replay"]["url"], "/api/operator/ai-traffic/assets/fixed_replay")
@@ -346,8 +325,7 @@ class ReplayDatasetTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             demo1 = write_store(Path(temporary))
             app = replay_app(demo1)
-            headers = {"Authorization": f"Bearer {make_token(OPERATOR)}"}
-            scoped = request(app, "GET", "/api/ai-traffic/datasets/demo1/manifest", headers=headers).json()
+            scoped = request(app, "GET", "/api/ai-traffic/datasets/demo1/manifest").json()
         self.assertEqual(scoped["dataset_id"], "dataset-v1")
 
 

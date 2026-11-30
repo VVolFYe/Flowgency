@@ -1,10 +1,8 @@
 import { OperatorNav } from "@/components/operator/operator-nav";
 import { Brand } from "@/components/brand";
 import { SimulationProvider } from "@/components/simulation/simulation-provider";
-import { permissions, requirePermissions } from "@/lib/authorization";
 
-export default async function OperatorLayout({ children }: { children: React.ReactNode }) {
-  await requirePermissions([permissions.simulationRead, permissions.analyticsRead, permissions.simulationControl], "/operator");
+export default function OperatorLayout({ children }: { children: React.ReactNode }) {
   return (
     <SimulationProvider collectHistory>
       <main className="app-shell min-h-screen px-3 py-3 text-[#edf3f5] sm:px-5 sm:py-5">

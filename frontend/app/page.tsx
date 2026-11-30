@@ -13,7 +13,7 @@ export default function Home() {
         <p>See traffic move. Understand the signals.<br className="hidden sm:block" /> Explore adaptive control in a live SUMO simulation.</p>
         <div className="home-actions">
           <Link className="action-primary" href="/simulation">Explore the simulation <span aria-hidden="true">↗</span></Link>
-          <Link className="action-secondary" href="/access">Open your workspace <span aria-hidden="true">→</span></Link>
+          <Link className="action-secondary" href="/operator">Open the control center <span aria-hidden="true">→</span></Link>
         </div>
       </section>
       <section className="home-product" aria-label="Flowgency live simulation preview"><HomeSimulation /></section>
@@ -25,7 +25,7 @@ export default function Home() {
           <article><h3>Make room for emergencies</h3><p>Test ambulance priority in the emergency demo, with voice alerts as traffic events unfold.</p></article>
         </div>
       </section>
-      <footer className="home-footer"><Brand /><span>Built for UniHack 2026</span><Link href="/access">Analyst & operator access →</Link></footer>
+      <footer className="home-footer"><Brand /><span>Built for UniHack 2026</span><Link href="/operator">Control center →</Link></footer>
     </main>
   );
 }
