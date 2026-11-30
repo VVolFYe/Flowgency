@@ -2,33 +2,16 @@
 
 Committed JSON files behind the Statistics page (`/operator/statistics`,
 `/analyst/statistics`). They are the source of truth. The page reads them
-through the backend API (`GET /api/analytics`, `GET /api/analytics/{id}`),
-which serves a copy from the analytics database: the team's shared Postgres
-when `FLOWGENCY_ANALYTICS_DB` is set, otherwise local SQLite
-(`data/analytics.sqlite3`, gitignored; see `backend/README.md`). File
-formats, the tables, and the endpoints are defined in `docs/DATA_CONTRACTS.md`
+as static files (`/analytics/index.json`, then each listed file), so no
+database and no loading step are involved. File
+formats are defined in `docs/DATA_CONTRACTS.md`
 section O. `null` always means unknown; it is never a stand-in for zero.
 
-## Workflow: generate JSON → commit → run the loader
+## Workflow: generate JSON → commit
 
 1. Generate or refresh a JSON file with its exporter (commands below). The
    exporter also registers the file in `index.json`.
 2. Commit the JSON files and `index.json`.
-3. Load them into the local database, from the repository root:
-
-   ```bash
-   python3 -m backend.analytics.load            # optional: --db PATH --index PATH
-   ```
-
-   The loader is idempotent (one upserted row per index entry), so rerun it
-   after every change or after pulling new JSON. Until it has run, the
-   Statistics page lists no analytics files and shows a note asking for it. The database is
-   selected with `FLOWGENCY_ANALYTICS_DB` (a Postgres URL, or a SQLite path
-   relative to the repository root). With the shared Postgres, one teammate's
-   load serves everyone. Rows for entries removed from `index.json` are not
-   deleted. With local SQLite, delete `data/analytics.sqlite3` and reload to
-   drop them, but deleting the file also deletes the simulation runs recorded from Live Simulation (DATA_CONTRACTS.md
-   O.5); the loader itself never touches them.
 
 | File | Kind | Producer |
 | --- | --- | --- |

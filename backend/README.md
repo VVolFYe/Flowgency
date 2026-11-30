@@ -22,21 +22,19 @@ above for both the SUMO binary and its matching Python tools.
 From the repository root:
 
 ```bash
-cp -n .env.example .env
-cp -n backend/.env.example backend/.env
-# Edit .env and set ELEVENLABS_API_KEY and ELEVENLABS_VOICE_ID for voice audio.
-# Edit backend/.env for Auth0, GEMINI_API_KEY (AI review) and, optionally, FLOWGENCY_ANALYTICS_DB (see below).
 source "$HOME/.venvs/flowgency-sumo-1.27.1/bin/activate"
-set -a; source .env; source backend/.env; set +a
 export SUMO_HOME="$(python -c 'import sumo; print(sumo.SUMO_HOME)')"
 sumo --version  # Must report 1.27.1 for the London scenarios.
 python3 -m uvicorn backend.api.app:app --host 127.0.0.1 --port 8000
 ```
 
-The backend reads these values from its process environment; it does not load
-`.env` files automatically. The `source` step must run in the same shell that
-starts Uvicorn. Both `.env` files are ignored by Git; the `.env.example` files
-contain no credentials.
+No environment file, account or API key is required. `.env.example` (optional
+voice audio) and `backend/.env.example` list optional settings. The backend
+reads them from its process environment and does not load `.env` files; if you
+create one, run `set -a; source .env; set +a` in the shell that starts Uvicorn.
+Both `.env` files are ignored by Git.
+
+The API has no access control. Keep it bound to `127.0.0.1`.
 
 Useful requests:
 
@@ -76,14 +74,13 @@ Development CORS is restricted to `http://localhost:3000` and `http://127.0.0.1:
 
 `simulation_speed` means simulated seconds advanced per wall-clock second and accepts values from `0.1` through `100`. Reset starts a fresh SUMO process at time zero and leaves it paused. Stop releases SUMO and returns to `idle`.
 
-### Protected AI replay assets
+### AI replay assets
 
 By default, the backend loads the portable Git LFS bundle at
 `assets/ai-traffic/versions/waiting-v1`, resolved from the source tree rather
 than the shell's working directory. Set `FLOWGENCY_REPLAY_ASSET_DIR` in the
 backend process environment only when a deployment should use another
-directory containing `replay_manifest.json`. These endpoints require
-`simulation:read`, `analytics:read`, and `simulation:control`:
+directory containing `replay_manifest.json`. Endpoints:
 
 - `GET /api/ai-traffic/manifest` validates and returns sanitized metadata and comparison metrics.
 - `GET /api/ai-traffic/assets/{original_video|annotated_video|fixed_replay|gap_v1_replay}` serves only manifest-declared allowlisted files. Video responses support byte ranges through Starlette `FileResponse`.
@@ -91,7 +88,7 @@ directory containing `replay_manifest.json`. These endpoints require
 These two original endpoints always serve Demo 1. Dataset-scoped endpoints add
 a second allowlisted bundle (`demo2`, default directory
 `assets/ai-traffic/versions/demo2-v1`, optional override
-`FLOWGENCY_REPLAY_ASSET_DIR_DEMO2`), with the same permissions:
+`FLOWGENCY_REPLAY_ASSET_DIR_DEMO2`):
 
 - `GET /api/ai-traffic/datasets` lists `demo1` (default) and `demo2` with availability, an error detail when unavailable, and the available video sources. Paths are never returned.
 - `GET /api/ai-traffic/datasets/{demo1|demo2}/manifest` returns the validated manifest plus `selection_id`; asset URLs point at the scoped asset endpoint.
@@ -142,47 +139,11 @@ Start defaults to Single Intersection + Normal + Fixed Timing + Emergency Vehicl
 
 Snapshots contain worker-collected cumulative waiting metrics. Waiting vehicle-seconds are integrated once per SUMO step and retained after arrival; the live average uses every departed vehicle as its denominator. Live time loss is intentionally deferred to completed tripinfo analysis. Adaptive London mode is experimental and uses the audited 22-controller network profile in Normal, Rush Hour, and Unbalanced. Emergency priority is available on both networks and is restricted to verified controlled traffic-light IDs.
 
-## Analytics database (team Postgres or local SQLite)
+## Recorded runs (local SQLite)
 
-The Statistics data (loaded analytics files and recorded simulation runs) lives in the database named by `FLOWGENCY_ANALYTICS_DB`:
+Every simulation run started from the UI is recorded in a local SQLite file, `data/analytics.sqlite3` (gitignored, created by the first run, Python standard library only). Set `FLOWGENCY_ANALYTICS_DB` to use another file path; a URL is rejected. The Statistics page shows the latest run as "Last simulation". If the file does not exist yet, `GET /api/analytics/runs/*` returns 503 and the page says that no run is recorded. Deleting the file deletes the recorded runs.
 
-- **Team Postgres (shared):** a `postgresql://` URL. Ask a teammate for it privately. It contains a password, so never send it through Git, issues or chat logs that end up in the repository.
-- **Local SQLite (fallback):** if the variable is unset, the backend uses `data/analytics.sqlite3` in the repository (gitignored).
-
-New teammates install the driver once with `pip install -r backend/requirements.txt` (it includes `psycopg[binary]`).
-
-Linux/macOS: put the URL in `backend/.env` in **single quotes**. The file is read with `source`, which runs it as shell code, so an unquoted `&` or `$` in the URL or password would break the line:
-
-```bash
-FLOWGENCY_ANALYTICS_DB='postgresql://USER:PASSWORD@HOST:5432/DBNAME?sslmode=require'
-```
-
-Then `set -a; source .env; source backend/.env; set +a` in the shell that runs the loader and Uvicorn.
-
-Windows PowerShell (current session only):
-
-```powershell
-$env:FLOWGENCY_ANALYTICS_DB = 'postgresql://USER:PASSWORD@HOST:5432/DBNAME?sslmode=require'
-python -m uvicorn backend.api.app:app --host 127.0.0.1 --port 8000
-# Back to local SQLite: Remove-Item Env:FLOWGENCY_ANALYTICS_DB
-```
-
-Fill an empty database once with `python -m backend.analytics.load`. It creates the tables, then upserts `frontend/public/analytics/index.json`.
-
-The Postgres database is shared by the whole team, so the Statistics page's "Last simulation" is the latest run recorded from **any** PC, and every teammate's runs land there. Each request opens its own connection, with a 5 s connect timeout. If the database is unreachable or not loaded, the analytics routes return 503. The URL is never logged or printed; the loader reports it as `hosted Postgres (URL hidden)`.
-
-## Gemini AI review
-
-`POST /api/analytics/insights` asks Gemini for a short review of the Statistics data. It requires an Auth0 token with `analytics:read` (the Next.js proxy `/api/analytics/insights` adds it) and the body `{"entry_id": null}` (latest recorded run plus, when both exist, the finished fixed/adaptive pair of its scenario) or `{"entry_id": "<analytics id>"}`. The backend reads the data from the analytics database itself and reduces time series, histograms and per-controller tables to summary statistics before prompting, so the browser never sends statistics. See DATA_CONTRACTS.md O.6.
-
-Set in `backend/.env` (never commit it):
-
-```bash
-GEMINI_API_KEY=your-key            # required; https://aistudio.google.com/apikey
-# GEMINI_MODEL=gemini-3.5-flash    # optional; this is the default
-```
-
-The key is read on every request, like `ELEVENLABS_API_KEY`. Results are cached in memory until the API restarts, keyed on the sha256 of the trimmed summary sent to Gemini plus the model, so repeated clicks on unchanged data do not spend quota and any data change asks Gemini again. One attempt with a 25 s timeout. Errors: 503 without `GEMINI_API_KEY`, without the `google-genai` package ("google-genai is not installed; pip install -r backend/requirements.txt") or without the database; 404 for no recorded run or an unknown id; 502 when Gemini fails or times out (for example `503 high demand`; try again or set another flash model in `GEMINI_MODEL`). The review is generated text about simulation output; check it against the numbers on the page.
+The other Statistics datasets are the committed JSON files in `frontend/public/analytics/`. The frontend serves them statically, so they need no backend and no loading step.
 
 ## Test
 

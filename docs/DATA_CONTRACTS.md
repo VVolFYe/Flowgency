@@ -369,9 +369,9 @@ The reports distinguish planned AI video timestamps from actual SUMO insertion t
 
 Insertion delay (`actual SUMO depart - AI planned depart`) remains separate from SUMO waiting time. Planned-to-arrival duration (`SUMO arrival - AI planned depart`) includes insertion delay. For lower-is-better metrics, `adaptive_minus_fixed > 0` is a regression, while `absolute_improvement = fixed - adaptive > 0` is a saving. Invalid pairs do not produce comparison metrics.
 
-## O. Analytics files, database and recorded runs
+## O. Analytics files and recorded runs
 
-Committed JSON files, which are the source of truth for the Statistics page. The page does not fetch them directly: `python -m backend.analytics.load` copies them into a local SQLite database, and the page reads them through the read-only API in O.4. Regeneration commands are in `frontend/public/analytics/README.md`. All three formats use `schema_version: "1.0"`. `null` means unknown or not produced (for example a run that failed before writing samples), never zero. Frontend types and runtime guards are in `frontend/lib/contracts.ts`.
+Committed JSON files, which are the source of truth for the Statistics page. The page fetches them as static files from the frontend origin (`/analytics/index.json`, then `/analytics/<file>`) and checks them with the runtime guards before rendering. Regeneration commands are in `frontend/public/analytics/README.md`. All three formats use `schema_version: "1.0"`. `null` means unknown or not produced (for example a run that failed before writing samples), never zero. Frontend types and runtime guards are in `frontend/lib/contracts.ts`.
 
 ### O.1 Index (`index.json`)
 
@@ -414,29 +414,9 @@ Written by `python -m backend.vision.export_analytics` from section I/J files (v
 - `turning_matrix`: `origins` (the arms plus `unknown`), `exits`, `counts[origin][exit]` from `intersection_exited` events (a `null` `origin_arm` is counted as `unknown`), `total_exits`, `unknown_origin_exits`.
 - `limitations`: includes the first-frame offset (`vehicles_on_approach` includes initial vehicles that the totals do not count) and the top-down VisDrone model.
 
-### O.4 Local database and read-only API
+### O.4 Local SQLite file
 
-`backend/analytics/db.py` keeps two independent SQLite tables in one file. `init_db` creates both. `analytics` is written only by the loader (`python -m backend.analytics.load [--db PATH] [--index PATH]`). `runs` is written only by the simulation service (O.5), and the loader never reads or changes it:
-
-```sql
-CREATE TABLE analytics (
-    id TEXT PRIMARY KEY,              -- index.json id
-    label TEXT NOT NULL,
-    kind TEXT NOT NULL CHECK (kind IN ('simulation', 'vision')),
-    schema_version TEXT,              -- payload schema_version, NULL if absent
-    payload TEXT NOT NULL,            -- the JSON file content, verbatim
-    source_file TEXT,                 -- repository-relative path of the file
-    loaded_at TEXT NOT NULL           -- ISO 8601 UTC, e.g. 2026-11-14T19:38:08Z
-)
-```
-
-The target is `$FLOWGENCY_ANALYTICS_DB` (or the loader's `--db`), default `data/analytics.sqlite3`. A relative path resolves against the repository root. A `postgresql://` or `postgres://` value selects the team's hosted Postgres instead: the same tables and constraints, plus a `seq BIGINT GENERATED ALWAYS AS IDENTITY` column that replaces SQLite's `rowid` for ordering, and `DOUBLE PRECISION` for `sim_duration_s`. The URL contains a password and is never logged or printed. For Postgres, a failed connection or a missing table returns the same 503. The file is gitignored. The `analytics` rows can be rebuilt at any time, but **deleting the file also deletes every recorded run (O.5)**, which exists nowhere else. The loader validates every index entry and file before writing anything. It upserts one row per entry, so rerunning it is idempotent. It skips listed files that are missing (with a warning) and fails on invalid JSON, an unknown kind, an unsafe file name, or a payload `kind` that differs from the index. It does not delete rows whose entry was later removed from `index.json`; delete the database file and reload to drop them.
-
-Both routes are unauthenticated GETs, like the other read routes:
-
-- `GET /api/analytics` returns `[{"id", "label", "kind", "schema_version", "loaded_at"}]` in first-loaded order (`index.json` order).
-- `GET /api/analytics/{id}` returns the stored payload unchanged (a O.2 or O.3 document, `application/json`). An unknown id returns 404.
-- If the database file is missing or has no table, both return 503 with `detail` `"Analytics database is not available; check FLOWGENCY_ANALYTICS_DB (unset = local SQLite) and run python -m backend.analytics.load"`. Reads never create the file. The first recorded run creates the file with both tables, so the list can then be empty (`[]`) instead of 503 until the loader runs.
+`backend/analytics/db.py` keeps one SQLite table, `runs` (O.5), written only by the simulation service. The file is `$FLOWGENCY_ANALYTICS_DB`, default `data/analytics.sqlite3` (gitignored). A relative path resolves against the repository root, and a URL is rejected. Reads never create the file; the first recorded run creates it. **Deleting the file deletes every recorded run**, which exists nowhere else. If the file is missing or has no table, the O.5 routes return 503 with `detail` `"Recorded runs are not available; check FLOWGENCY_ANALYTICS_DB (unset = data/analytics.sqlite3)"`.
 
 ### O.5 Recorded Live Simulation runs (`runs` table)
 
@@ -470,38 +450,12 @@ Payload (`schema_version: "1.0"`, `kind: "simulation_run"`):
 - `intersections`: one entry per traffic light, `{traffic_light_id, mean_queue_vehicles, max_queue_vehicles, sample_count}`, over the samples with a known queue. Mean and max are `null` when `sample_count` is 0.
 - `phases`: one entry per traffic light, `{traffic_light_id, phase_change_count, completed_green_phases, mean_green_duration_s}`. These are observed at every simulation step, not from the 5 s samples, because 5 s sampling would miss short yellow and all-red phases. The values are held in memory, and nothing is written per step. Green uses the O.2 definition: the state contains `G`/`g` and no `y`/`Y`. The phase still running at the end is excluded. `mean_green_duration_s` is `null` with no completed green phase, or if a completed phase had an unknown state.
 
-Read-only routes, unauthenticated like the other GETs, with the same 503 behaviour as above:
+Read-only routes, with the 503 behaviour of O.4:
 
 - `GET /api/analytics/runs/latest` returns the payload of the run with the latest `ended_at`, or 404 if none is recorded.
 - `GET /api/analytics/runs/latest-pair?scenario_id=X` returns `{"scenario_id", "fixed", "adaptive"}`. `fixed` is the latest **finished** `fixed_timing` run of that `scenario_id` (including the `_emergency` suffix), and `adaptive` is the latest **finished** `adaptive_network` run. `adaptive_emergency_priority` runs, and stopped or failed runs, are never paired, matching the Live Simulation comparison. Either side is `null` if there is no such run. `/runs/latest` still returns the newest run of any mode and status. A missing `scenario_id` returns 422.
 
 The Statistics page shows the latest run as its first option ("Last simulation"). It adds a fixed-vs-adaptive section when `latest-pair` has both modes for that run's scenario. These are live service runs, not the matched tripinfo comparison of O.2.
-
-### O.6 Gemini AI review (`POST /api/analytics/insights`)
-
-Unlike the GETs above, this route spends Gemini quota, so it requires a Bearer token with `analytics:read` (the browser calls the same-origin Next.js proxy `/api/analytics/insights`, which adds the Auth0 access token). Request body:
-
-```json
-{"entry_id": null}
-```
-
-`null` reviews the latest recorded run (`/runs/latest`) together with the latest finished `fixed_timing` and `adaptive_network` runs of its `scenario_id` (the `/runs/latest-pair` rules); a non-empty string reviews that `analytics` row (O.2 or O.3). The client never sends statistics: the backend reads the database and builds a compact prompt in `backend/insights/summary.py`. Time series become `{samples, known, min, mean, max, last}` over known values (`null` stays `null`), histograms are dropped (percentiles kept), per-controller tables become a controller count plus the top 5 by mean queue, and a pair run that is the latest run is referenced rather than repeated.
-
-Response (`200`):
-
-```json
-{
-  "source": {"kind": "latest_run", "id": "<run_id>", "scenario_id": "london_normal", "paired": true},
-  "model": "gemini-3.5-flash",
-  "cached": false,
-  "summary": "…",
-  "key_findings": ["…"],
-  "suggestions": ["…"],
-  "caveats": ["…"]
-}
-```
-
-For an entry, `source` is `{"kind": "entry", "id": "<entry id>", "scenario_id": null, "paired": false}`. `summary` through `caveats` come from Gemini structured output (`response_schema`). `model` is `$GEMINI_MODEL` or the default in `backend/insights/gemini.py`. Results are cached in memory until the API restarts. The key is (sha256 of the trimmed summary as `json.dumps(..., sort_keys=True)`, model), computed after the data is read and summarized and before Gemini is called, so a new latest run, changed metrics for the same `run_id`, or a reloaded entry all miss the cache. `cached` reports a cache hit. Errors: 401/403 without a token or permission; 503 without `GEMINI_API_KEY`, without the `google-genai` package, or with the O.4 unavailable database (same detail); 404 when no run is recorded or the id is unknown; 422 for an unsupported stored `kind`; 502 when Gemini fails, times out (25 s, one attempt) or returns JSON that does not match the schema. The review is generated text, not a measurement.
 
 ## P. AI Traffic replay export
 

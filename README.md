@@ -2,7 +2,7 @@
 
 Flowgency is an AI-assisted urban traffic management and simulation project for UniHack 2026. It will turn traffic-camera observations into simulation demand, use Eclipse SUMO to model a London road network, apply explainable adaptive signal control, prioritize detected emergency vehicles safely, and present live state and metrics in a browser.
 
-> **Status:** the synthetic SUMO scenario, TraCI runner, simulation API/WebSocket, and a connected London baseline network are present. An adaptive controller for the synthetic scenario is in progress on `codex/adaptive-controller`. Frontend and vision remain unimplemented in this checkout.
+> **Status:** hackathon project, published as a self-contained portfolio version. All pages are public, there is no login, and it runs with only the local backend and frontend: no hosted database, cloud account or API key is required.
 
 ## Problem and intended behavior
 
@@ -35,14 +35,14 @@ These are camera references only. Their metadata, approach visibility, network g
 - Backend: Python, FastAPI, Pydantic, and WebSockets.
 - Simulation: Eclipse SUMO and Python TraCI.
 - Vision: YOLO11, OpenCV, and tracking.
-- Persistence: versioned JSON inputs and SUMO outputs. The one database is the analytics store for the Statistics page: the team's shared Postgres when `FLOWGENCY_ANALYTICS_DB` is set, otherwise a local, gitignored SQLite file (`data/analytics.sqlite3`). It holds a copy of the committed analytics JSON (the source of truth, loaded with `python -m backend.analytics.load`) and every simulation run started from the UI. See `backend/README.md`.
+- Persistence: versioned JSON inputs and SUMO outputs. The Statistics page reads the committed JSON in `frontend/public/analytics/`. Runs started from the UI are recorded in a local, gitignored SQLite file (`data/analytics.sqlite3`, Python standard library). See `backend/README.md`.
 
 ## Architecture and repository layout
 
 The vision, controller, simulation, and UI components exchange versioned data contracts. Vision does not call SUMO, and controller policy does not depend on YOLO or browser concerns. One backend process can coordinate the MVP, with SUMO running as a child process and FastAPI serving state.
 
 ```text
-frontend/              Next.js application (not scaffolded)
+frontend/              Next.js application (browser UI)
 backend/
   api/                 HTTP and WebSocket boundary
   controller/          Pure control policy and emergency state machine
@@ -67,7 +67,7 @@ Foundation is followed by a minimal SUMO intersection, adaptive control, API/web
 Local development requires Linux/WSL, Python, Node.js/npm, and SUMO with Python TraCI support. The London network was generated with SUMO 1.27.1; Ubuntu 24.04's SUMO 1.18 package cannot load it. Follow the current [backend setup](backend/README.md) for a compatible virtual environment and the [frontend setup](frontend/README.md) for the browser application.
 
 For a single Ubuntu VM and automatic deployment of checked `main` commits, see
-[the deployment setup](docs/DEPLOYMENT.md). Server secrets, SSH access, DNS, and
+[the deployment setup](docs/DEPLOYMENT.md). SSH access, DNS, and
 the GitHub `production` environment must be configured before enabling deploys.
 
 The repository is reached through a Linux symlink but physically resides on an NTFS-mounted Windows partition. Executable bits, ownership, case sensitivity, symlink behavior, file watching, and Unix sockets can differ from a native Linux filesystem. Avoid `chmod`/`chown`; if a Python virtual environment behaves poorly on NTFS, create it in a developer-owned Linux-native location outside the repository and keep only reproducible dependency manifests here.
@@ -110,13 +110,8 @@ npm ci
 cd ..
 ```
 
-Configure private Auth0 values without committing them. Copy
-`frontend/.env.example` to the ignored `frontend/.env.local`, fill in
-`AUTH0_DOMAIN`, `AUTH0_CLIENT_ID`, `AUTH0_CLIENT_SECRET`, `AUTH0_SECRET`,
-`APP_BASE_URL`, and `AUTH0_AUDIENCE`, and export matching `AUTH0_DOMAIN` and
-`AUTH0_AUDIENCE` in the backend shell. Follow [Auth0 setup](docs/AUTH0_SETUP.md)
-for tenant roles, permissions, callbacks, and MFA. Do not place access tokens
-or client secrets in source files.
+No environment file is needed. `frontend/.env.example` and
+`backend/.env.example` list optional overrides only.
 
 Start the backend from the repository root, then start the frontend in another
 terminal:
@@ -132,13 +127,25 @@ cd frontend
 npm run dev
 ```
 
-Sign in as an authorized operator and open
-<http://localhost:3000/operator/ai-traffic>, then pick an intersection.
+Open <http://localhost:3000/operator/ai-traffic>, then pick an intersection.
 Switching pauses playback, rewinds to 0 and loads that dataset's own video,
 replays and validated report. No replay-directory setting is needed for the
 committed bundles. Custom deployments can optionally set
 `FLOWGENCY_REPLAY_ASSET_DIR` (Demo 1) or `FLOWGENCY_REPLAY_ASSET_DIR_DEMO2`
 (Demo 2) in the backend process to use another validated bundle.
+
+## Routes and optional online resources
+
+Every route is public: `/` (introduction), `/simulation` (live view),
+`/operator` (control center with simulation controls, AI Traffic, analytics and
+statistics) and `/analyst` (the same data without controls). The backend API
+has no access control either, so keep it on localhost, or add your own
+protection before exposing it to a network.
+
+Two optional features use the internet and degrade cleanly without it: the
+London road-map view loads public OpenFreeMap tiles (the Technical view works
+offline), and spoken voice alerts need your own ElevenLabs key
+([Voice alerts](docs/VOICE_ALERTS.md)); captions work without it.
 
 ## Collaboration
 
