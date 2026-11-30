@@ -145,7 +145,9 @@ protection before exposing it to a network.
 Two optional features use the internet and degrade cleanly without it: the
 London road-map view loads public OpenFreeMap tiles (the Technical view works
 offline), and spoken voice alerts need your own ElevenLabs key
-([Voice alerts](docs/VOICE_ALERTS.md)); captions work without it.
+([Voice alerts](docs/VOICE_ALERTS.md)); captions work without it. Do not set the
+key on a publicly hosted site: the audio endpoints are public, so all visitor
+usage would be billed to the key owner.
 
 ## Collaboration
 

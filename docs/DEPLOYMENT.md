@@ -4,10 +4,8 @@ Target: Ubuntu 24.04 x86_64, Node 22 through NVM, Python 3.12, SUMO 1.27.1.
 One VM runs Next.js, exactly one Uvicorn worker/SUMO owner, and Caddy for HTTPS
 and WebSockets.
 
-**This version has no login.** Anyone who can reach the site can start, stop and
-reset the simulation. Before deploying publicly, add access control in Caddy (for
-example `basic_auth`) or restrict the firewall. Deployment is optional; the
-project is meant to run locally.
+The hosted site is a public demo without accounts: anyone who can reach it can
+start, stop and reset the shared simulation.
 
 ## What the workflow does
 
@@ -43,7 +41,7 @@ Python environment and Next.js build. Environment files stay outside releases in
 A failed install/build does not stop the live version. Activation switches the
 `current` symlink, restarts the two services, and checks HTTP health. A failed
 activation attempts to restore the prior release; it does not restore an active
-SUMO run or prove that optional ElevenLabs audio works externally.
+SUMO run.
 
 **Every successful deploy interrupts the current simulation.** Deploy between
 demos. The pipeline is not zero downtime. The SQLite file of recorded runs survives
@@ -77,7 +75,10 @@ systemctl --user enable flowgency-backend flowgency-frontend
 sudo loginctl enable-linger "$USER"
 ```
 
-Remove the placeholder ElevenLabs values unless you use voice audio.
+The examples contain every variable the services use; delete any other line left
+over in existing env files on the VM (they are never updated by a deploy). Leave
+voice audio unconfigured: `/api/voice/*` is public, so every visitor's playback
+would bill the key owner. Captions work without it.
 Do not start the services until a first release has been prepared by the workflow.
 After editing service units in a future release, reinstall the units and run
 `systemctl --user daemon-reload` before deploying; units are not auto-updated.
@@ -141,7 +142,7 @@ add these **environment secrets**:
 | DEPLOY_SSH_KEY | Full private deployment key, including header/footer |
 | DEPLOY_KNOWN_HOSTS | Verified known_hosts line described above |
 
-App credentials stay on the VM, not in workflow YAML, repository files, or chat.
+App env files stay on the VM, not in workflow YAML, repository files, or chat.
 No automatic deployment can run until the workflow is merged into main, server
 setup is complete, and secrets/network access are configured.
 
