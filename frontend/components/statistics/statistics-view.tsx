@@ -2,9 +2,8 @@
 
 /**
  * Statistics page. The first option is the last run recorded from
- * Live Simulation (GET /api/analytics/runs/latest); the others come from the
- * analytics list (local SQLite copy of frontend/public/analytics/) and are
- * rendered by kind.
+ * Live Simulation (GET /api/analytics/runs/latest); the others are the
+ * committed files in frontend/public/analytics/, rendered by kind.
  */
 
 import { useEffect, useState } from "react";
@@ -12,11 +11,11 @@ import { usePathname } from "next/navigation";
 import { api, ApiError } from "@/lib/api";
 import {
   isAnalyticsDocument,
-  isAnalyticsList,
+  isAnalyticsIndex,
   isRecordedRun,
   isRecordedRunPair,
   type AnalyticsDocument,
-  type AnalyticsListEntry,
+  type AnalyticsIndexEntry,
   type RecordedRun,
   type RecordedRunPair,
 } from "@/lib/contracts";
@@ -26,7 +25,6 @@ import { SimulationStatistics } from "./simulation-sections";
 import { VisionStatistics } from "./vision-sections";
 import "./statistics.css";
 
-const LOADER_COMMAND = "python -m backend.analytics.load";
 /** Cannot collide with an analytics id, which matches [A-Za-z0-9_.-]+. */
 const LAST_RUN = "run:latest";
 const NO_RUN_MESSAGE = "No simulation recorded yet - run one from Live Simulation";
@@ -35,12 +33,7 @@ type Load<T> = { status: "loading" } | { status: "error"; message: string } | { 
 type LastRun = Load<{ run: RecordedRun; pair: RecordedRunPair | null }> | { status: "empty" };
 
 function errorMessage(reason: unknown, what: string) {
-  if (reason instanceof ApiError && reason.status === 503) {
-    return `The analytics database is not available. Check FLOWGENCY_ANALYTICS_DB on the backend (unset = local SQLite), run ${LOADER_COMMAND} from the repository root if it is empty, then reload this page.`;
-  }
-  if (reason instanceof ApiError && reason.status === 404) {
-    return `${what} is not in the analytics database. Re-run ${LOADER_COMMAND} after regenerating the JSON files.`;
-  }
+  if (reason instanceof ApiError && reason.status === 404) return `Demo data unavailable: ${what} is missing.`;
   return reason instanceof Error ? reason.message : "Unknown error";
 }
 
@@ -61,20 +54,20 @@ async function fetchLastRun(signal: AbortSignal) {
 export function StatisticsView() {
   const workspace = usePathname().startsWith("/analyst") ? "Analyst" : "Operator";
   const [refreshKey, setRefreshKey] = useState(0);
-  const [index, setIndex] = useState<Load<AnalyticsListEntry[]>>({ status: "loading" });
+  const [index, setIndex] = useState<Load<AnalyticsIndexEntry[]>>({ status: "loading" });
   const [selectedId, setSelectedId] = useState<string>(LAST_RUN);
   const [lastRun, setLastRun] = useState<LastRun>({ status: "loading" });
   const [dataset, setDataset] = useState<Load<AnalyticsDocument> | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
-    api.analyticsList(controller.signal)
+    api.analyticsIndex(controller.signal)
       .then((value) => {
-        if (!isAnalyticsList(value)) throw new Error("GET /api/analytics does not match the analytics list contract");
+        if (!isAnalyticsIndex(value)) throw new Error("/analytics/index.json does not match the analytics index contract");
         setIndex({ status: "ready", value });
       })
       .catch((reason: unknown) => {
-        if (!controller.signal.aborted) setIndex({ status: "error", message: errorMessage(reason, "The analytics list") });
+        if (!controller.signal.aborted) setIndex({ status: "error", message: errorMessage(reason, "/analytics/index.json") });
       });
     return () => controller.abort();
   }, [refreshKey]);
@@ -98,7 +91,7 @@ export function StatisticsView() {
   useEffect(() => {
     if (!entry) return;
     const controller = new AbortController();
-    api.analyticsEntry(entry.id, controller.signal)
+    api.analyticsFile(entry.file, controller.signal)
       .then((value) => {
         if (!isAnalyticsDocument(value, entry.kind)) throw new Error(`${entry.id} does not match the ${entry.kind} analytics contract`);
         setDataset({ status: "ready", value });
@@ -130,7 +123,7 @@ export function StatisticsView() {
           <p className="eyebrow">{workspace} statistics</p>
           <h1 className="mt-2 text-4xl font-semibold tracking-[-.045em] text-[#fff4eb]">Statistics</h1>
           <p className="mt-2 max-w-3xl text-sm leading-6 text-[#dccdc0]">
-            The last run recorded from Live Simulation, plus results loaded from the analytics database: SUMO fixed-vs-adaptive simulations and camera gate counts. Unknown values are shown as —.
+            The last run recorded from Live Simulation, plus recorded results committed with the project: SUMO fixed-vs-adaptive simulations and camera gate counts. Unknown values are shown as —.
           </p>
         </div>
       </header>
@@ -157,7 +150,7 @@ export function StatisticsView() {
         <p className="w-full text-xs text-[#b8a393] sm:ml-auto sm:w-auto" aria-live="polite">
           {index.status === "loading" && <span role="status">Loading statistics index…</span>}
           {index.status === "ready" && datasetCount !== null && datasetCount > 0 && `${datasetCount} analytics ${datasetCount === 1 ? "file" : "files"} available`}
-          {index.status === "ready" && datasetCount === 0 && "No analytics files loaded"}
+          {index.status === "ready" && datasetCount === 0 && "No analytics files"}
           {index.status === "error" && "Analytics files unavailable"}
         </p>
       </div>
@@ -167,7 +160,7 @@ export function StatisticsView() {
           <Notice tone="warning" role="status">Analytics files unavailable: {index.message}</Notice>
         )}
         {index.status === "ready" && index.value.length === 0 && (
-          <Notice tone="info">No analytics files are loaded. Generate the JSON files and run <code>{LOADER_COMMAND}</code> (see frontend/public/analytics/README.md).</Notice>
+          <Notice tone="info">Demo data unavailable: no analytics files are published (see frontend/public/analytics/README.md).</Notice>
         )}
 
         {selectedId === LAST_RUN && (

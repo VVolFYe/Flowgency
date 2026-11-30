@@ -1,1 +1,1 @@
-"""Local SQLite copy of the committed analytics JSON files (frontend/public/analytics/)."""
+"""Recorded simulation runs in a local SQLite file."""
