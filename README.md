@@ -140,7 +140,8 @@ Every route is public: `/` (introduction), `/simulation` (live view),
 `/operator` (control center with simulation controls, AI Traffic, analytics and
 statistics) and `/analyst` (the same data without controls). The backend API
 has no access control either, so keep it on localhost, or add your own
-protection before exposing it to a network.
+protection before exposing it to a network. The hosted demo uses a command rate
+limit and idle auto-restart ([deployment setup](docs/DEPLOYMENT.md)).
 
 Two optional features use the internet and degrade cleanly without it: the
 London road-map view loads public OpenFreeMap tiles (the Technical view works

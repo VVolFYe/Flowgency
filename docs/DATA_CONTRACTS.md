@@ -281,6 +281,8 @@ Geometry also includes `projection` (`proj_parameter`, `net_offset`, and `origin
 
 `GET /api/simulation/configuration-options` lists the two networks, three traffic profiles, three controller modes, and two emergency states. `GET /api/simulation/network?network=single_intersection|london` selects static geometry only; demand and controller choices never change network geometry.
 
+All simulation commands (`start`, `pause`, `resume`, `reset`, `stop`, `speed`) share a per-client-IP limit. Over it they return 429 with a readable `detail` and a `Retry-After` header in seconds (`backend/api/demo_safeguards.py`).
+
 `POST /api/simulation/start` accepts one validated configuration:
 
 ```json

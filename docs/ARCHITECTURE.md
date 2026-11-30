@@ -32,7 +32,7 @@ The Next.js App Router application will provide Dashboard, Simulation Lab, and A
 
 FastAPI owns HTTP commands, WebSocket lifecycle, serialization, and orchestration. Initially it may run alongside one simulation worker in one local deployment. It exposes shared schemas, not raw TraCI objects, and should coalesce snapshots if clients cannot keep up.
 
-The API and all pages are public and have no access control: this version is meant to run locally. The browser sends simulation commands through a same-origin Next.js route that forwards them to FastAPI; reads and the WebSocket go to FastAPI directly. CORS only allows the local frontend origin.
+The API and all pages are public and have no access control. Simulation commands are rate limited per client IP, and a hosted demo can restart the default scenario when idle (`backend/api/demo_safeguards.py`, off by default). The browser sends simulation commands through a same-origin Next.js route that forwards them to FastAPI; reads and the WebSocket go to FastAPI directly. CORS only allows the local frontend origin.
 
 ### Controller
 

@@ -6,13 +6,14 @@ import asyncio
 from contextlib import asynccontextmanager
 from typing import AsyncIterator, Literal
 
-from fastapi import FastAPI, HTTPException, Query, Response, WebSocket, WebSocketDisconnect, status
+from fastapi import Depends, FastAPI, HTTPException, Query, Response, WebSocket, WebSocketDisconnect, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, StrictBool
 
 from backend.analytics.runs import save_run
 from backend.api.analytics import router as analytics_router
+from backend.api.demo_safeguards import ControlRateLimiter, idle_restarter_from_env, rate_limiter_from_env
 from backend.api.replay_assets import ReplayAssetError, ReplayAssetStore, ReplayDatasetRegistry
 
 from backend.simulation.geometry import get_network_selection_geometry
@@ -49,8 +50,11 @@ def create_app(
     service: SimulationService | None = None,
     replay_asset_store: ReplayAssetStore | None = None,
     replay_datasets: ReplayDatasetRegistry | None = None,
+    control_limiter: ControlRateLimiter | None = None,
 ) -> FastAPI:
     simulation = service or SimulationService(run_sink=save_run)
+    idle_restarter = idle_restarter_from_env(simulation)
+    control_limit = [Depends(control_limiter or rate_limiter_from_env())]
     speech = VoiceSynthesis()
     replay_assets = replay_asset_store or ReplayAssetStore()
     # demo1 always serves the same bundle as the original single-dataset endpoints.
@@ -59,9 +63,12 @@ def create_app(
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         simulation.open()
+        restart_task = asyncio.create_task(idle_restarter.run()) if idle_restarter.enabled else None
         try:
             yield
         finally:
+            if restart_task is not None:
+                restart_task.cancel()
             await asyncio.to_thread(simulation.shutdown)
 
     app = FastAPI(title="Flowgency API", version="0.1.0", lifespan=lifespan)
@@ -191,7 +198,7 @@ def create_app(
             raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
         return Response(audio, media_type="audio/mpeg", headers={"Cache-Control": "private, max-age=300"})
 
-    @app.post("/api/simulation/start")
+    @app.post("/api/simulation/start", dependencies=control_limit)
     async def start(options: SimulationOptions = SimulationOptions()) -> dict[str, object]:
         return await execute(
             "start",
@@ -202,23 +209,23 @@ def create_app(
             options.emergency_vehicles_enabled,
         )
 
-    @app.post("/api/simulation/pause")
+    @app.post("/api/simulation/pause", dependencies=control_limit)
     async def pause() -> dict[str, object]:
         return await execute("pause")
 
-    @app.post("/api/simulation/resume")
+    @app.post("/api/simulation/resume", dependencies=control_limit)
     async def resume(options: ResumeOptions = ResumeOptions()) -> dict[str, object]:
         return await execute("resume", options.simulation_speed)
 
-    @app.post("/api/simulation/speed")
+    @app.post("/api/simulation/speed", dependencies=control_limit)
     async def set_speed(options: SpeedOptions) -> dict[str, object]:
         return await execute("set_speed", options.simulation_speed)
 
-    @app.post("/api/simulation/reset")
+    @app.post("/api/simulation/reset", dependencies=control_limit)
     async def reset() -> dict[str, object]:
         return await execute("reset")
 
-    @app.post("/api/simulation/stop")
+    @app.post("/api/simulation/stop", dependencies=control_limit)
     async def stop() -> dict[str, object]:
         return await execute("stop")
 

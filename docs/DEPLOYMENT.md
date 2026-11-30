@@ -5,7 +5,21 @@ One VM runs Next.js, exactly one Uvicorn worker/SUMO owner, and Caddy for HTTPS
 and WebSockets.
 
 The hosted site is a public demo without accounts: anyone who can reach it can
-start, stop and reset the shared simulation.
+start, stop and reset the shared simulation. Two settings in `shared/backend.env`
+keep it usable (see `deploy/backend.env.example`; the backend refuses to start on
+an invalid value):
+
+- `FLOWGENCY_IDLE_RESTART_S`: after this many seconds idle or finished, the backend
+  starts the default scenario. Unset or 0 disables it. Paused and failed runs are
+  left alone.
+- `FLOWGENCY_CONTROL_RATE_LIMIT`: simulation commands per visitor IP per minute
+  (IPv6: per /64). Extra commands get 429. Unset = 10, 0 = unlimited.
+
+The visitor IP reaches the backend as Caddy -> Next.js -> Uvicorn. Caddy replaces
+any `X-Forwarded-For` sent by the visitor (do not configure `trusted_proxies`
+unless another proxy is in front), the Next.js command route forwards it, and
+Uvicorn honors it only from 127.0.0.1. Keep both app ports on loopback, otherwise
+visitors could forge the header.
 
 ## What the workflow does
 

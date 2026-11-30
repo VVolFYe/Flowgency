@@ -36,6 +36,11 @@ Both `.env` files are ignored by Git.
 
 The API has no access control. Keep it bound to `127.0.0.1`.
 
+Simulation commands are limited to 10 per client IP per minute (429 with
+`Retry-After`); set `FLOWGENCY_CONTROL_RATE_LIMIT` to change it, 0 disables it.
+`FLOWGENCY_IDLE_RESTART_S` optionally restarts the default scenario when nothing
+runs (off by default).
+
 Useful requests:
 
 ```bash

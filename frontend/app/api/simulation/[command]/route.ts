@@ -15,10 +15,16 @@ export async function POST(request: Request, { params }: { params: Promise<{ com
     return NextResponse.json({ detail: "Invalid command body" }, { status: 400 });
   }
 
+  // The backend rate-limits per client IP; behind Caddy this header carries the visitor's address.
+  const forwardedFor = request.headers.get("x-forwarded-for");
+
   try {
     const response = await fetch(`${BACKEND_URL}/api/simulation/${command}`, {
       method: "POST",
-      headers: body ? { "Content-Type": "application/json" } : {},
+      headers: {
+        ...(body ? { "Content-Type": "application/json" } : {}),
+        ...(forwardedFor ? { "X-Forwarded-For": forwardedFor } : {}),
+      },
       body,
       cache: "no-store",
       signal: AbortSignal.timeout(5000),
